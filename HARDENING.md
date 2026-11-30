@@ -4,45 +4,41 @@
 
 > This file was generated automatically by the hardening agent.
 
-**Policy SHA:** `d636be7e43ef829af6e853da6b3c7566db9f72fe`
+**Policy SHA:** `374911c4be584df24e6da57af2d990570ef0f859`
 
 **Test Policy SHA:** `843adf9e4b8f85d0c08b27b9d0b09dd094b54702`
 
-**Harden Agent Version:** `1`
+**Harden Agent Version:** `2`
 
-Action **jawills--sf-deploy/v1.0** was hardened automatically. 8 finding(s) were identified and resolved across 1 iteration(s).
+Action **jawills--sf-deploy/v1.0** was hardened automatically. 9 finding(s) were identified and resolved across 1 iteration(s).
 
 ## Findings Fixed
 
 ### script-injection (severity: high)
 
-Rule (a): The 'Login to Environment' step directly interpolates `${{ inputs.SFDX_AUTH_URL }}` inside a `run:` shell command. GitHub Actions performs template substitution before the shell ever sees the string, so a malicious value can break out of the `echo` argument and inject arbitrary shell commands. Fix: move the value into an `env:` variable and reference it as `"$SFDX_AUTH_URL"` in the script.
-
-Offending line: `sf org login sfdx-url --set-default --sfdx-url-file <(echo "${{ inputs.SFDX_AUTH_URL }}")`
+Rule (a): the 'Login to Environment' step puts an expression straight into the run: script: `sf org login sfdx-url --set-default --sfdx-url-file <(echo "${{ inputs.SFDX_AUTH_URL }}")`. The value is pasted into the shell before it runs, so a crafted value containing `"` or `$(...)` can run commands. This also exposes the secret auth URL in the generated script. Fix: pass it through env (SFDX_AUTH_URL: ${{ inputs.SFDX_AUTH_URL }}) and use `<(printf '%s' "$SFDX_AUTH_URL")`.
 
 Locations:
 
-- `action.yml:43`
+- `action.yml:44`
 
 ### script-injection (severity: high)
 
-Rule (a): The 'Generate package.xml' step directly interpolates `${{ inputs.SOURCE_DIRECTORY }}` inside a `run:` shell command without quoting. An attacker-controlled value can inject shell metacharacters. Additionally the expansion is unquoted (rule b). Fix: move the value into an `env:` variable and reference it as `"$SOURCE_DIRECTORY"` in the script.
-
-Offending line: `sf project generate manifest --source-dir ${{ inputs.SOURCE_DIRECTORY }} --output-dir manifest`
+Rule (a): the 'Generate package.xml' step puts an expression straight into the run: script, unquoted: `sf project generate manifest --source-dir ${{ inputs.SOURCE_DIRECTORY }} --output-dir manifest`. Fix: set the input as an env var and reference it as "$SOURCE_DIRECTORY".
 
 Locations:
 
-- `action.yml:47`
+- `action.yml:48`
 
 ### script-injection (severity: high)
 
-Rule (a): The 'Deploy to Environment' step directly interpolates multiple `inputs.*` expressions inside a `run:` shell block: `${{ inputs.WAIT }}` (line 52), `${{ inputs.TEST_LEVEL }}` (line 53), and `${{ inputs.DRY_RUN }}` (line 56). Each is substituted by the Actions runner before the shell parses the script, allowing injection of arbitrary shell commands. Fix: move all values into `env:` variables and reference them as quoted shell variables (e.g. `"$WAIT"`, `"$TEST_LEVEL"`, `"$DRY_RUN"`).
+Rule (a): the 'Deploy to Environment' step puts several expressions straight into the run: script: `--wait ${{ inputs.WAIT }}`, `--test-level ${{ inputs.TEST_LEVEL }}` and `if [ "${{ inputs.DRY_RUN }}" = "true" ]`. Fix: move the inputs into env vars and reference them double-quoted ("$WAIT", "$TEST_LEVEL", "$DRY_RUN").
 
 Locations:
 
-- `action.yml:52`
-- `action.yml:53`
-- `action.yml:56`
+- `action.yml:54`
+- `action.yml:55`
+- `action.yml:58`
 
 ### static-inline-injection (severity: high)
 
@@ -84,16 +80,64 @@ Locations:
 
 - `action.yml:58`
 
+### prior-fix (severity: high)
+
+Carried forward from this version's previous harden, which fixed it; fix it again unless the code no longer has the problem. The previous harden changed action.yml without recording a finding for it, and this analysis reported nothing there. Re-apply its security changes unless the code no longer needs them. The previous patch:
+```diff
+diff --git a/action.yml b/action.yml
+index 27eea56..5667992 100644
+--- a/action.yml
++++ b/action.yml
+@@ -40,22 +40,30 @@ runs:
+         sf --version
+     - name: Login to Environment
+       shell: bash
++      env:
++        SFDX_AUTH_URL: ${{ inputs.SFDX_AUTH_URL }}
+       run: |
+-        sf org login sfdx-url --set-default --sfdx-url-file <(echo "${{ inputs.SFDX_AUTH_URL }}")
++        sf org login sfdx-url --set-default --sfdx-url-file <(echo "$SFDX_AUTH_URL")
+     - name: Generate package.xml
+       shell: bash
++      env:
++        SOURCE_DIRECTORY: ${{ inputs.SOURCE_DIRECTORY }}
+       run: |
+-        sf project generate manifest --source-dir ${{ inputs.SOURCE_DIRECTORY }} --output-dir manifest       
++        sf project generate manifest --source-dir "$SOURCE_DIRECTORY" --output-dir manifest
+     - name: Deploy to Environment
+       shell: bash
++      env:
++        WAIT: ${{ inputs.WAIT }}
++        TEST_LEVEL: ${{ inputs.TEST_LEVEL }}
++        DRY_RUN: ${{ inputs.DRY_RUN }}
+       run: |
+         deployFlags=(
+             --manifest manifest/package.xml
+-            --wait ${{ inputs.WAIT }}
+-            --test-level ${{ inputs.TEST_LEVEL }}
++            --wait "$WAIT"
++            --test-level "$TEST_LEVEL"
+             --verbose
+           )
+-        if [ "${{ inputs.DRY_RUN }}" = "true" ]; then
++        if [ "$DRY_RUN" = "true" ]; then
+           deployFlags+=( --dry-run )
+         fi
+         sf project deploy start "${deployFlags[@]}"
+
+```
+
+Locations:
+
+- `action.yml`
+
 ## Iteration Notes
 
 ### Iteration 1
 
-**Fixes applied:** script-injection, static-inline-injection
+**Fixes applied:** script-injection, static-inline-injection, prior-fix
 
 **Notes:**
 
-Fixed all 8 script injection findings in action.yml across 3 steps:
-1. 'Login to Environment': moved `${{ inputs.SFDX_AUTH_URL }}` to env: block as SFDX_AUTH_URL, referenced as "$SFDX_AUTH_URL" in the process substitution.
-2. 'Generate package.xml': moved `${{ inputs.SOURCE_DIRECTORY }}` to env: block as SOURCE_DIRECTORY, referenced as "$SOURCE_DIRECTORY" (now properly quoted).
-3. 'Deploy to Environment': moved `${{ inputs.WAIT }}`, `${{ inputs.TEST_LEVEL }}`, and `${{ inputs.DRY_RUN }}` to env: block as WAIT, TEST_LEVEL, and DRY_RUN respectively, referenced as "$WAIT", "$TEST_LEVEL", and "$DRY_RUN" in the shell script.
+Moved every inputs.* expression out of the run: scripts in action.yml and into each step's env: block: SFDX_AUTH_URL, SOURCE_DIRECTORY, WAIT, TEST_LEVEL and DRY_RUN. The scripts now use them as double-quoted shell variables. The auth URL goes to the CLI via <(printf '%s\n' "$SFDX_AUTH_URL"). This keeps upstream's trailing newline from echo, and the secret is no longer written into the generated script. These are the same changes the previous harden made. Nothing was run or tested.
 

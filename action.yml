@@ -39,6 +39,7 @@ inputs:
   DEPLOYMENT_ID:
     description: "The deployment id from a validation/ dry run."
     type: string
+
 outputs:
   deployment_id:
     description: "Salesforce deployment job id."
@@ -55,6 +56,7 @@ outputs:
   apex_org_wide_coverage_percent:
     description: "Approximate org-wide line coverage percent from deploy codeCoverage rows (empty if not available)."
     value: ${{ steps.deploy_resume.outputs.apex_org_wide_coverage_percent }}
+
 runs:
   using: "composite"
   steps:
@@ -245,22 +247,23 @@ runs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
         fi
 
+        EOF="EOF_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
         {
-          echo "deployment_id<<EOF"
+          echo "deployment_id<<$EOF"
           echo "$deployment_id"
-          echo "EOF"
-          echo "deploy_status<<EOF"
+          echo "$EOF"
+          echo "deploy_status<<$EOF"
           echo "$deploy_status"
-          echo "EOF"
-          echo "tests_run<<EOF"
+          echo "$EOF"
+          echo "tests_run<<$EOF"
           echo "$tests_run"
-          echo "EOF"
-          echo "tests_failed<<EOF"
+          echo "$EOF"
+          echo "tests_failed<<$EOF"
           echo "$tests_failed"
-          echo "EOF"
-          echo "apex_org_wide_coverage_percent<<EOF"
+          echo "$EOF"
+          echo "apex_org_wide_coverage_percent<<$EOF"
           echo "$apex_org_wide_coverage_percent"
-          echo "EOF"
+          echo "$EOF"
         } >> "$GITHUB_OUTPUT"
 
         exit "$resume_rc"
